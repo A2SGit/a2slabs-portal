@@ -8,7 +8,9 @@ export function middleware(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/dashboard") ||
     request.nextUrl.pathname.startsWith("/leads") ||
     request.nextUrl.pathname.startsWith("/users") ||
-    request.nextUrl.pathname.startsWith("/progress")
+    request.nextUrl.pathname.startsWith("/progress") ||
+    request.nextUrl.pathname.startsWith("/upload") ||
+    request.nextUrl.pathname === "/"
 
   const isLoginPage = request.nextUrl.pathname === "/login"
 
