@@ -43,6 +43,34 @@ export async function addProfile(formData: {
   revalidatePath("/users")
 }
 
+export async function updateProfile(id: string, formData: {
+  username?: string
+  password?: string
+  role?: UserRole
+}) {
+  const supabase = await createClient()
+  const updates: any = {}
+  
+  if (formData.username) updates.username = formData.username.trim()
+  if (formData.password && formData.password.trim() !== "") {
+    updates.password = formData.password
+  }
+  if (formData.role) updates.role = formData.role
+
+  const { error } = await (supabase.from("profiles") as any)
+    .update(updates)
+    .eq("id", id)
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error(`Username "${formData.username}" already exists.`)
+    }
+    throw new Error(error.message)
+  }
+
+  revalidatePath("/users")
+}
+
 export async function updateProfileRole(id: string, role: UserRole) {
   const supabase = await createClient()
 

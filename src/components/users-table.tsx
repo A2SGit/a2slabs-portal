@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Shield, User as UserIcon, MoreVertical, UserPlus, Trash2 } from "lucide-react"
+import { Shield, User as UserIcon, MoreVertical, UserPlus, Trash2, Edit } from "lucide-react"
 import { Profile, UserRole } from "@/types/database"
 import {
   DropdownMenu,
@@ -39,7 +39,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { addProfile, updateProfileRole, deleteProfile } from "@/lib/actions/profiles"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { addProfile, updateProfileRole, deleteProfile, updateProfile } from "@/lib/actions/profiles"
 import { toast } from "sonner"
 
 interface UsersTableProps {
@@ -52,6 +62,16 @@ export function UsersTable({ initialProfiles }: UsersTableProps) {
   const [newUsername, setNewUsername] = React.useState("")
   const [newPassword, setNewPassword] = React.useState("")
   const [newRole, setNewRole] = React.useState<UserRole>("Sales")
+
+  const [editOpen, setEditOpen] = React.useState(false)
+  const [editingUser, setEditingUser] = React.useState<Profile | null>(null)
+  const [editUsername, setEditUsername] = React.useState("")
+  const [editPassword, setEditPassword] = React.useState("")
+  const [editRole, setEditRole] = React.useState<UserRole>("Sales")
+
+  const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [deletingId, setDeletingId] = React.useState<string | null>(null)
+  const [deletingName, setDeletingName] = React.useState("")
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -81,14 +101,52 @@ export function UsersTable({ initialProfiles }: UsersTableProps) {
     }
   }
 
-  const handleDelete = async (id: string, username: string) => {
-    if (!confirm(`Are you sure you want to delete "${username}"?`)) return
+  const handleEditUser = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingUser) return
+    setLoading(true)
     try {
-      await deleteProfile(id)
+      await updateProfile(editingUser.id, {
+        username: editUsername,
+        password: editPassword,
+        role: editRole
+      })
+      toast.success("User updated")
+      setEditOpen(false)
+    } catch (error: any) {
+      toast.error("Error updating user", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!deletingId) return
+    setLoading(true)
+    try {
+      await deleteProfile(deletingId)
       toast.success("User deleted")
+      setDeleteOpen(false)
     } catch (error: any) {
       toast.error("Error deleting user", { description: error.message })
+    } finally {
+      setLoading(false)
+      setDeletingId(null)
     }
+  }
+
+  const openDeleteModal = (id: string, username: string) => {
+    setDeletingId(id)
+    setDeletingName(username)
+    setDeleteOpen(true)
+  }
+
+  const openEditModal = (user: Profile) => {
+    setEditingUser(user)
+    setEditUsername(user.username)
+    setEditPassword("") // Keep blank
+    setEditRole(user.role)
+    setEditOpen(true)
   }
 
   return (
@@ -205,30 +263,26 @@ export function UsersTable({ initialProfiles }: UsersTableProps) {
                   {user.created_at?.split("T")[0] || "N/A"}
                 </TableCell>
                 <TableCell className="text-right">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-[180px]">
-                      <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                      <DropdownMenuItem
-                        onClick={() => handleRoleUpdate(user.id, user.role === "Admin" ? "Sales" : "Admin")}
-                      >
-                          <Shield className="mr-2 h-4 w-4" />
-                        Switch to {user.role === "Admin" ? "Sales" : "Admin"}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onClick={() => handleDelete(user.id, user.username)}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Delete User
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-zinc-500 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                      onClick={() => openEditModal(user)}
+                      title="Edit User"
+                    >
+                      <Edit className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-zinc-500 hover:text-destructive hover:bg-destructive/10 transition-colors"
+                      onClick={() => openDeleteModal(user.id, user.username)}
+                      title="Delete User"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
