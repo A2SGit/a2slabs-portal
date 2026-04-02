@@ -54,9 +54,10 @@ import { toast } from "sonner"
 
 interface UsersTableProps {
   initialProfiles: Profile[]
+  currentUserId: string
 }
 
-export function UsersTable({ initialProfiles }: UsersTableProps) {
+export function UsersTable({ initialProfiles, currentUserId }: UsersTableProps) {
   const [isOpen, setIsOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [newUsername, setNewUsername] = React.useState("")
@@ -273,15 +274,17 @@ export function UsersTable({ initialProfiles }: UsersTableProps) {
                     >
                       <Edit className="h-4 w-4" />
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-zinc-500 hover:text-destructive hover:bg-destructive/10 transition-colors"
-                      onClick={() => openDeleteModal(user.id, user.username)}
-                      title="Delete User"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    {user.id !== currentUserId && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-zinc-500 hover:text-destructive hover:bg-destructive/10 transition-colors"
+                        onClick={() => openDeleteModal(user.id, user.username)}
+                        title="Delete User"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
                 </TableCell>
               </TableRow>
@@ -296,6 +299,84 @@ export function UsersTable({ initialProfiles }: UsersTableProps) {
           </TableBody>
         </Table>
       </div>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle>Edit User</DialogTitle>
+            <DialogDescription>
+              Update user details. Leave password blank to keep it unchanged.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleEditUser} className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <Label htmlFor="edit-username">Username</Label>
+              <Input
+                id="edit-username"
+                value={editUsername}
+                onChange={(e) => setEditUsername(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-password">New Password</Label>
+              <Input
+                id="edit-password"
+                type="password"
+                placeholder="Leave blank to keep same"
+                value={editPassword}
+                onChange={(e) => setEditPassword(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-role">Role</Label>
+              <Select value={editRole} onValueChange={(v) => setEditRole(v as UserRole)}>
+                <SelectTrigger id="edit-role">
+                  <SelectValue placeholder="Select role" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="Admin">
+                    <div className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-blue-600" /> Admin
+                    </div>
+                  </SelectItem>
+                  <SelectItem value="Sales">
+                    <div className="flex items-center gap-2">
+                      <UserIcon className="h-4 w-4 text-zinc-500" /> Sales
+                    </div>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={loading} className="w-full">
+                {loading ? "Saving..." : "Save Changes"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you sure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete the user <span className="font-bold text-foreground">"{deletingName}"</span>. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction 
+              onClick={handleDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={loading}
+            >
+              {loading ? "Deleting..." : "Delete User"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
