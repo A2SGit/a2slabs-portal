@@ -178,6 +178,7 @@ export async function addContactToLeads(contact: RawUpload): Promise<void> {
     contact: primaryContact,
     budget: null,
     category: contact.upload_category ?? contact.category ?? null,
+    location: null,
     notes: noteParts.join("\n\n") || "Added from Contacts.",
   })
 
