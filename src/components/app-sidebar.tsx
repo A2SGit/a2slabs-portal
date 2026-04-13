@@ -133,12 +133,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="p-4 border-t border-border bg-zinc-50/50">
+      <SidebarFooter className="p-4 border-t border-border bg-muted/20">
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <SidebarMenuButton className="h-12 hover:bg-zinc-100 transition-colors w-full">
+                <SidebarMenuButton className="h-12 hover:bg-accent transition-colors w-full">
                   <div className="flex items-center gap-3 w-full">
                     <div className="h-8 w-8 rounded-full bg-primary/15 flex items-center justify-center text-primary border border-primary/20">
                       <UserCircle className="h-5 w-5" />
