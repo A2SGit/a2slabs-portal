@@ -23,6 +23,7 @@ export async function addLead(formData: {
   contact: string
   budget: number | null
   category: string | null
+  location: string | null
   notes: string | null
 }) {
   const supabase = await createClient()
@@ -36,6 +37,7 @@ export async function addLead(formData: {
       contact: formData.contact,
       budget: formData.budget,
       category: formData.category,
+      location: formData.location,
       notes: formData.notes,
       created_by: user?.id,
       status: "New",
@@ -55,6 +57,7 @@ export async function updateLead(id: string, formData: {
   contact: string
   budget: number | null
   category: string | null
+  location: string | null
   notes: string | null
 }) {
   const supabase = await createClient()
@@ -65,6 +68,7 @@ export async function updateLead(id: string, formData: {
       contact: formData.contact,
       budget: formData.budget,
       category: formData.category,
+      location: formData.location,
       notes: formData.notes,
     })
     .eq("id", id)

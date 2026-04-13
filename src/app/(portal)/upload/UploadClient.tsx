@@ -1,352 +1,254 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import { useState, useRef } from "react"
 import { read, utils } from "xlsx"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
-import { Plus, Check, FileSpreadsheet, Loader2, Upload, Phone, ExternalLink, Globe, MapPin } from "lucide-react"
-import { addLead } from "@/lib/actions/leads"
-import { saveRawUploads, markUploadProcessed } from "@/lib/actions/uploads"
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
+  Upload, FileSpreadsheet, Loader2, Tag, AlertTriangle,
+  CheckCircle2, ArrowRight, RotateCcw,
+} from "lucide-react"
+import { saveRawUploads, SaveResult } from "@/lib/actions/uploads"
 import { toast } from "sonner"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { RawUpload } from "@/types/database"
 
-export default function UploadClient({ initialData }: { initialData: RawUpload[] }) {
-  const [data, setData] = useState<RawUpload[]>(initialData)
-
-  useEffect(() => {
-    setData(initialData)
-  }, [initialData])
+export default function UploadClient() {
+  const [categoryInput, setCategoryInput] = useState("")
+  const [categoryError, setCategoryError] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [processing, setProcessing] = useState<Set<string>>(new Set())
-  const [expandedRow, setExpandedRow] = useState<string | null>(null)
-
-  // Pagination
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 20
+  const [lastResult, setLastResult] = useState<(SaveResult & { category: string }) | null>(null)
+  const [dupeDialogOpen, setDupeDialogOpen] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
+    if (!categoryInput.trim()) {
+      setCategoryError(true)
+      toast.error("Category required", { description: "Enter a category name before uploading." })
+      e.target.value = ""
+      return
+    }
+    setCategoryError(false)
     setUploading(true)
+
     const reader = new FileReader()
     reader.onload = async (event) => {
       try {
-        const ab = event.target?.result
-        const wb = read(ab, { type: "array" })
-        const wsname = wb.SheetNames[0]
-        const ws = wb.Sheets[wsname]
-        const parsedData = utils.sheet_to_json(ws)
-        
-        if (parsedData.length === 0) throw new Error("Spreadsheet is empty.")
+        const wb = read(event.target?.result, { type: "array" })
+        const ws = wb.Sheets[wb.SheetNames[0]]
+        const parsed = utils.sheet_to_json(ws)
 
-        // Enforce plain Object serialization required by Next.js Server Actions
-        const plainData = JSON.parse(JSON.stringify(parsedData))
+        if (parsed.length === 0) throw new Error("Spreadsheet is empty.")
 
-        await saveRawUploads(plainData)
-        
-        toast.success("Spreadsheet uploaded", {
-          description: `Successfully stored ${plainData.length} records in database.`
-        })
+        const plain = JSON.parse(JSON.stringify(parsed))
+        const result = await saveRawUploads(plain, categoryInput.trim())
 
-        // Since it triggers a revalidatePath in the server action, the router will refresh via next/navigation
-        // But to make it snappy on the client immediately without a full reload hook, we can theoretically just let Next.js refresh or do a router.refresh()
-        // But since this receives initialData, let's just let Next do the soft refresh.
-        // The page refresh might wipe out the input file visually, which is fine!
-      } catch (error: any) {
-        toast.error("Error saving file", {
-          description: error.message || "Failed to parse and save."
-        })
+        setLastResult({ ...result, category: categoryInput.trim() })
+
+        if (result.duplicates > 0 || result.skippedNoContact > 0) {
+          setDupeDialogOpen(true)
+        }
+
+        setCategoryInput("")
+      } catch (err: any) {
+        toast.error("Upload failed", { description: err.message || "Failed to parse and save." })
       } finally {
         setUploading(false)
-        // reset input
         e.target.value = ""
       }
     }
     reader.readAsArrayBuffer(file)
   }
 
-  const handleAddLead = async (row: RawUpload) => {
-    setProcessing(prev => new Set(prev).add(row.id))
-
-    const name = (row.business_name || "").trim()
-    const contact = (row.phone_number || "").trim()
-    
-    const elements = []
-    if (row.address) elements.push(`Address: ${row.address}`)
-    if (row.rating) elements.push(`Rating: ${row.rating} (${row.review_count || 0} reviews)`)
-    if (row.review_snippet) elements.push(`Review Snippet: ${row.review_snippet}`)
-    if (row.website) elements.push(`Website: ${row.website}`)
-    if (row.google_maps_url) elements.push(`Google Maps: ${row.google_maps_url}`)
-    
-    const notes = elements.join("\n\n").trim()
-
-    try {
-      if (!name) throw new Error("Business Name is required")
-      
-      // 1. Add strictly to leads database
-      await addLead({
-        name,
-        contact: contact || "N/A", // fallback if no contact
-        budget: null, // "Not decided"
-        category: row.category || null,
-        notes: notes || "Added from database raw uploads."
-      })
-
-      // 2. Mark this raw_upload row as processed!
-      await markUploadProcessed(row.id)
-
-      toast.success("Added to Leads", {
-        description: `${name} has been formally added.`
-      })
-      
-      // Update local state temporarily to represent the success visually immediately
-      setData(prev => prev.map(item => item.id === row.id ? { ...item, is_processed: true } : item))
-
-    } catch (error: any) {
-      toast.error("Failed to add lead", {
-        description: error.message
-      })
-    } finally {
-      const newProcessing = new Set(processing)
-      newProcessing.delete(row.id)
-      setProcessing(newProcessing)
-    }
+  const resetForm = () => {
+    setLastResult(null)
+    setCategoryInput("")
+    setCategoryError(false)
   }
 
-  const totalPages = Math.ceil(data.length / itemsPerPage)
-  const paginatedData = data.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+  // ── Success state ─────────────────────────────────────────────────────────────
+  if (lastResult && !dupeDialogOpen) {
+    return (
+      <div className="flex flex-1 items-center justify-center min-h-[70vh]">
+        <div className="w-full max-w-md space-y-6 text-center">
+          <div className="inline-flex items-center justify-center h-16 w-16 rounded-full bg-green-100 mx-auto">
+            <CheckCircle2 className="h-8 w-8 text-green-600" />
+          </div>
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Upload Leads & Data Miner</h1>
-          <p className="text-sm text-muted-foreground">Import huge amounts of tabular data into a persistent queue before adding to CRM.</p>
+          <div className="space-y-1">
+            <h2 className="text-2xl font-bold tracking-tight">Upload Successful</h2>
+            <p className="text-sm text-muted-foreground">
+              Batch: <span className="font-medium text-foreground">"{lastResult.category}"</span>
+            </p>
+          </div>
+
+          {/* Summary chips */}
+          <div className="flex flex-wrap justify-center gap-3">
+            <div className="flex items-center gap-1.5 bg-green-50 border border-green-200 text-green-700 text-sm font-semibold rounded-lg px-4 py-2">
+              <CheckCircle2 className="h-4 w-4" />
+              {lastResult.inserted} saved
+            </div>
+            {lastResult.duplicates > 0 && (
+              <div className="flex items-center gap-1.5 bg-amber-50 border border-amber-200 text-amber-700 text-sm font-semibold rounded-lg px-4 py-2">
+                <AlertTriangle className="h-4 w-4" />
+                {lastResult.duplicates} duplicate{lastResult.duplicates !== 1 ? "s" : ""} skipped
+              </div>
+            )}
+            {lastResult.skippedNoContact > 0 && (
+              <div className="flex items-center gap-1.5 bg-zinc-100 border border-zinc-200 text-zinc-600 text-sm font-semibold rounded-lg px-4 py-2">
+                <AlertTriangle className="h-4 w-4" />
+                {lastResult.skippedNoContact} skipped (no contact info)
+              </div>
+            )}
+          </div>
+
+          {lastResult.inserted === 0 && (
+            <p className="text-sm text-muted-foreground italic">
+              No new contacts were added — all rows were either duplicates or had no phone or email.
+            </p>
+          )}
+
+          {/* Actions */}
+          <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
+            <Button variant="outline" className="gap-2" onClick={resetForm}>
+              <RotateCcw className="h-4 w-4" /> Upload Another
+            </Button>
+            <Button className="gap-2" asChild>
+              <a href="/contacts">
+                View Contacts <ArrowRight className="h-4 w-4" />
+              </a>
+            </Button>
+          </div>
         </div>
       </div>
+    )
+  }
 
-      <Card className="bg-card border-dashed">
-        <CardHeader className="py-4">
-          <CardTitle className="text-base flex items-center gap-2">
-            <FileSpreadsheet className="h-4 w-4 text-primary" />
-            Database Upload
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="pb-4">
-          <div className="flex items-center gap-4">
-            <div className="relative inline-block hover:opacity-90 transition-opacity">
-              <Button variant="default" disabled={uploading}>
-                {uploading ? (
-                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Uploading...</>
-                ) : (
-                  <><Upload className="h-4 w-4 mr-2" /> Upload Spreadsheet</>
+  // ── Upload form ───────────────────────────────────────────────────────────────
+  return (
+    <div className="flex flex-1 items-center justify-center min-h-[70vh]">
+      <div className="w-full max-w-md space-y-6">
+
+        {/* Icon + title */}
+        <div className="text-center space-y-2">
+          <div className="inline-flex items-center justify-center h-14 w-14 rounded-2xl bg-primary/10 mx-auto">
+            <FileSpreadsheet className="h-7 w-7 text-primary" />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight">Upload Contacts</h1>
+          <p className="text-sm text-muted-foreground">
+            Import a spreadsheet into the contacts pipeline.<br />
+            Rows without a phone number <em>and</em> email are skipped automatically.
+          </p>
+        </div>
+
+        {/* Form card */}
+        <div className="rounded-xl border bg-card shadow-sm p-6 space-y-5">
+
+          {/* Category input */}
+          <div className="space-y-1.5">
+            <Label htmlFor="upload-category" className="text-sm font-medium flex items-center gap-1.5">
+              <Tag className="h-3.5 w-3.5 text-muted-foreground" />
+              Category / Batch Name
+              <span className="text-destructive ml-0.5">*</span>
+            </Label>
+            <Input
+              id="upload-category"
+              placeholder="e.g. Restaurants — April 2026"
+              value={categoryInput}
+              onChange={(e) => {
+                setCategoryInput(e.target.value)
+                if (e.target.value.trim()) setCategoryError(false)
+              }}
+              className={`h-10 ${categoryError ? "border-destructive focus-visible:ring-destructive" : ""}`}
+            />
+            {categoryError && (
+              <p className="text-xs text-destructive flex items-center gap-1 mt-1">
+                <AlertTriangle className="h-3 w-3" /> Category is required before uploading.
+              </p>
+            )}
+          </div>
+
+          {/* File upload button */}
+          <div className="relative">
+            <Button className="w-full h-10 gap-2" disabled={uploading}>
+              {uploading
+                ? <><Loader2 className="h-4 w-4 animate-spin" /> Uploading…</>
+                : <><Upload className="h-4 w-4" /> Choose Spreadsheet</>}
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
+              onChange={handleFileUpload}
+              disabled={uploading}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+            />
+          </div>
+
+          <p className="text-xs text-center text-muted-foreground">
+            Supports <span className="font-medium">.csv</span> and <span className="font-medium">.xlsx</span> formats
+          </p>
+        </div>
+
+        <p className="text-xs text-center text-muted-foreground/70">
+          Uploaded contacts appear on the <span className="font-medium text-muted-foreground">Contacts</span> page.
+        </p>
+      </div>
+
+      {/* Duplicate / skip report dialog */}
+      <AlertDialog open={dupeDialogOpen} onOpenChange={(open) => {
+        setDupeDialogOpen(open)
+      }}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
+              Upload Complete — Some Rows Skipped
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm">
+                <div className="flex flex-wrap gap-3">
+                  <span className="flex items-center gap-1.5 text-green-700 font-semibold">
+                    <CheckCircle2 className="h-4 w-4" /> {lastResult?.inserted ?? 0} saved
+                  </span>
+                  {(lastResult?.duplicates ?? 0) > 0 && (
+                    <span className="flex items-center gap-1.5 text-amber-600 font-semibold">
+                      <AlertTriangle className="h-4 w-4" /> {lastResult!.duplicates} duplicate{lastResult!.duplicates !== 1 ? "s" : ""} skipped
+                    </span>
+                  )}
+                  {(lastResult?.skippedNoContact ?? 0) > 0 && (
+                    <span className="flex items-center gap-1.5 text-zinc-500 font-semibold">
+                      <AlertTriangle className="h-4 w-4" /> {lastResult!.skippedNoContact} skipped (no contact info)
+                    </span>
+                  )}
+                </div>
+                {(lastResult?.duplicateNames?.length ?? 0) > 0 && (
+                  <div className="max-h-44 overflow-y-auto rounded-md border bg-muted/40 p-2 space-y-0.5">
+                    <p className="text-xs font-semibold text-muted-foreground mb-1">Duplicates skipped:</p>
+                    {lastResult!.duplicateNames.map((name, i) => (
+                      <p key={i} className="text-xs text-muted-foreground truncate">• {name}</p>
+                    ))}
+                  </div>
                 )}
-              </Button>
-              <Input 
-                type="file" 
-                accept=".csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel" 
-                onChange={(e) => {
-                  // Prevent immediate event bubbling issues with overlapping elements
-                  if(!uploading) handleFileUpload(e);
-                }}
-                disabled={uploading}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-              />
-            </div>
-            {!uploading && <span className="text-sm text-muted-foreground">Supports CSV and .xlsx formats</span>}
-          </div>
-        </CardContent>
-      </Card>
-
-      {data.length > 0 ? (
-        <div className="rounded-md border bg-card overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[300px] px-4">Business Name</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Category</TableHead>
-                <TableHead>Rating</TableHead>
-                <TableHead className="text-right px-4">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {paginatedData.map((row) => {
-                const isAdded = row.is_processed
-                const isProcessing = processing.has(row.id)
-                const isExpanded = expandedRow === row.id
-
-                return (
-                  <React.Fragment key={row.id}>
-                    <TableRow 
-                      className={`hover:bg-muted/50 cursor-pointer h-10 ${isAdded ? "opacity-50 bg-muted/20" : ""} ${isExpanded ? "bg-muted/30" : ""}`}
-                      onClick={() => setExpandedRow(isExpanded ? null : row.id)}
-                    >
-                      <TableCell className="font-medium px-4 py-2 truncate max-w-[300px]" title={row.business_name || ""}>
-                        {row.business_name || "Unnamed"}
-                      </TableCell>
-                      <TableCell className="py-2 text-sm text-muted-foreground">
-                        <div className="flex items-center gap-2">
-                          {row.phone_number || "No Contact"}
-                        </div>
-                      </TableCell>
-                      <TableCell className="py-2 text-sm">
-                        {row.category || "-"}
-                      </TableCell>
-                      <TableCell className="py-2 text-sm">
-                        {row.rating ? (
-                          <div className="flex items-center gap-1">
-                            <span className="font-semibold text-foreground">{row.rating}</span>
-                            <span className="text-xs text-muted-foreground">({row.review_count || 0})</span>
-                          </div>
-                        ) : "-"}
-                      </TableCell>
-                      <TableCell className="text-right py-2 px-4" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-2">
-                          {row.phone_number && (
-                            <Button 
-                              variant="ghost" 
-                              size="sm" 
-                              className="h-7 w-7 p-0 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                              asChild
-                            >
-                              <a href={`tel:${row.phone_number}`} title={`Call ${row.phone_number}`}>
-                                <Phone className="h-3 w-3" />
-                              </a>
-                            </Button>
-                          )}
-                          {isAdded ? (
-                            <Button variant="ghost" size="sm" className="h-7 text-xs text-green-600 bg-green-50 hover:bg-green-100 hover:text-green-700 pointer-events-none" disabled>
-                              <Check className="h-3 w-3 mr-1" /> Verified
-                            </Button>
-                          ) : (
-                            <Button 
-                              variant="outline" 
-                              size="sm" 
-                              className="h-7 text-xs px-2"
-                              onClick={() => handleAddLead(row)}
-                              disabled={isProcessing}
-                            >
-                              {isProcessing ? (
-                                <div className="h-3 w-3 mr-1 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                              ) : (
-                                <Plus className="h-3 w-3 mr-1" />
-                              )}
-                              Add to Leads
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                    {isExpanded && (
-                      <TableRow className="bg-muted/30 hover:bg-muted/30">
-                        <TableCell colSpan={5} className="py-3 px-4">
-                          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-xs">
-                            {row.address && (
-                              <div className="space-y-1">
-                                <span className="text-muted-foreground flex items-center gap-1.5 uppercase tracking-wider font-semibold opacity-70">
-                                  <MapPin className="h-3 w-3" /> Address
-                                </span>
-                                <p className="text-foreground font-medium leading-relaxed">{row.address}</p>
-                              </div>
-                            )}
-                            {row.website && (
-                              <div className="space-y-1">
-                                <span className="text-muted-foreground flex items-center gap-1.5 uppercase tracking-wider font-semibold opacity-70">
-                                  <Globe className="h-3 w-3" /> Website
-                                </span>
-                                <a 
-                                  href={row.website.startsWith('http') ? row.website : `https://${row.website}`} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer" 
-                                  className="text-primary hover:underline flex items-center gap-1 font-medium truncate"
-                                >
-                                  {row.website} <ExternalLink className="h-2.5 w-2.5" />
-                                </a>
-                              </div>
-                            )}
-                            {row.google_maps_url && (
-                              <div className="space-y-1">
-                                <span className="text-muted-foreground flex items-center gap-1.5 uppercase tracking-wider font-semibold opacity-70">
-                                  <MapPin className="h-3 w-3" /> Google Maps
-                                </span>
-                                <a 
-                                  href={row.google_maps_url} 
-                                  target="_blank" 
-                                  rel="noopener noreferrer" 
-                                  className="text-primary hover:underline flex items-center gap-1 font-medium truncate"
-                                >
-                                  View on Search <ExternalLink className="h-2.5 w-2.5" />
-                                </a>
-                              </div>
-                            )}
-                            {row.review_snippet && (
-                              <div className="col-span-full space-y-1 pt-2 border-t border-muted-foreground/10">
-                                <span className="text-muted-foreground flex items-center gap-1.5 uppercase tracking-wider font-semibold opacity-70">
-                                  Review Snippet
-                                </span>
-                                <p className="text-muted-foreground italic leading-relaxed">"{row.review_snippet}"</p>
-                              </div>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </React.Fragment>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      ) : (
-        <Card className="bg-card/50 border-dashed">
-          <CardContent className="py-10 text-center">
-            <p className="text-sm text-muted-foreground">Your raw uploads table is currently empty.</p>
-          </CardContent>
-        </Card>
-      )}
-
-      {data.length > 0 && (
-        <div className="flex items-center justify-between">
-          <div className="text-xs text-muted-foreground">
-            {data.filter(d => d.is_processed).length} uploaded items safely added as Leads.
-          </div>
-          <div className="flex items-center justify-end space-x-1">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-              disabled={currentPage === 1}
-            >
-              Previous
-            </Button>
-            <span className="text-xs font-medium px-2">
-              Page {currentPage} of {totalPages || 1}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs px-2"
-              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-              disabled={currentPage === totalPages || totalPages === 0}
-            >
-              Next
-            </Button>
-          </div>
-        </div>
-      )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setDupeDialogOpen(false)}>Got it</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

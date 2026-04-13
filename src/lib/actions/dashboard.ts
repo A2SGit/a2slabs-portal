@@ -5,39 +5,49 @@ import { createClient } from "@/lib/supabase/server"
 export async function getDashboardStats() {
   const supabase = await createClient()
 
-  const { data: leads, error } = await (supabase.from("leads") as any)
-    .select("status, budget, created_at, name")
+  // Fetch leads and follow-ups in parallel
+  const [leadsResult, followUpsResult] = await Promise.all([
+    (supabase.from("leads") as any)
+      .select("status, budget, created_at, name"),
+    (supabase.from("raw_uploads") as any)
+      .select("id, business_name, phone_number, upload_category, follow_up_date, contact_status")
+      .eq("contact_status", "follow_up")
+      .not("follow_up_date", "is", null)
+      .order("follow_up_date", { ascending: true })
+      .limit(5),
+  ])
 
-  if (error) {
-    console.error("Error fetching dashboard stats:", error)
+  if (leadsResult.error) {
+    console.error("Error fetching dashboard stats:", leadsResult.error)
     return {
       totalLeads: 0,
       contactedCount: 0,
       convertedCount: 0,
       totalRevenue: 0,
       recentActivity: [],
+      statusDistribution: [],
+      upcomingFollowUps: [],
     }
   }
 
-  const leadsArray = (leads as any[]) || []
+  const leadsArray = (leadsResult.data as any[]) || []
   const totalLeads = leadsArray.length
-  const contactedCount = leadsArray.filter(l => l.status === "Contacted").length
-  const convertedCount = leadsArray.filter(l => l.status === "Converted").length
+  const contactedCount = leadsArray.filter((l) => l.status === "Contacted").length
+  const convertedCount = leadsArray.filter((l) => l.status === "Converted").length
   const totalRevenue = leadsArray
-    .filter(l => l.status === "Completed")
+    .filter((l) => l.status === "Completed")
     .reduce((sum, l) => sum + (Number(l.budget) || 0), 0)
 
   const recentActivity = [...leadsArray]
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
     .slice(0, 5)
-    .map(l => ({
+    .map((l) => ({
       id: l.name + l.created_at,
       name: l.name,
       status: l.status,
       time: l.created_at,
     }))
 
-  // Calculate distribution
   const statusStats: Record<string, number> = {
     New: 0,
     Contacted: 0,
@@ -46,8 +56,8 @@ export async function getDashboardStats() {
     Completed: 0,
     Rejected: 0,
   }
-  
-  leadsArray.forEach(l => {
+
+  leadsArray.forEach((l) => {
     if (statusStats[l.status] !== undefined) {
       statusStats[l.status] += 1
     } else {
@@ -55,10 +65,9 @@ export async function getDashboardStats() {
     }
   })
 
-  const statusDistribution = Object.keys(statusStats).map(key => ({
-    name: key,
-    value: statusStats[key]
-  })).filter(item => item.value > 0) // Only include non-zero
+  const statusDistribution = Object.keys(statusStats)
+    .map((key) => ({ name: key, value: statusStats[key] }))
+    .filter((item) => item.value > 0)
 
   return {
     totalLeads,
@@ -67,5 +76,6 @@ export async function getDashboardStats() {
     totalRevenue,
     recentActivity,
     statusDistribution,
+    upcomingFollowUps: (followUpsResult.data as any[]) ?? [],
   }
 }

@@ -17,6 +17,7 @@ export interface Lead {
   status: LeadStatus;
   budget: number | null;
   category: string | null;
+  location: string | null;
   notes: string | null;
   created_at: string;
 }
@@ -58,6 +59,7 @@ export interface Database {
           status: LeadStatus
           budget: number | null
           category: string | null
+          location: string | null
           notes: string | null
           created_by: string | null
           created_at: string
@@ -69,6 +71,7 @@ export interface Database {
           status?: LeadStatus
           budget?: number | null
           category?: string | null
+          location?: string | null
           notes?: string | null
           created_by?: string | null
           created_at?: string
@@ -80,6 +83,7 @@ export interface Database {
           status?: LeadStatus
           budget?: number | null
           category?: string | null
+          location?: string | null
           notes?: string | null
           created_by?: string | null
           created_at?: string
@@ -89,17 +93,23 @@ export interface Database {
   }
 }
 
+export type ContactStatus = 'not_contacted' | 'contacted' | 'follow_up' | 'rejected' | 'converted'
+
 export interface RawUpload {
   id: string
   business_name: string | null
   phone_number: string | null
+  email: string | null
   address: string | null
   category: string | null
+  upload_category: string | null
   rating: string | null
   review_count: string | null
   review_snippet: string | null
   google_maps_url: string | null
   website: string | null
   is_processed: boolean
+  contact_status: ContactStatus
+  follow_up_date: string | null
   created_at: string
 }

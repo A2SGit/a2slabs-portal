@@ -11,6 +11,7 @@ import {
   UserCircle,
   LogOut,
   ChevronUp,
+  BookUser,
 } from "lucide-react"
 
 import {
@@ -54,6 +55,12 @@ const navItems = [
     url: "/progress",
     icon: Briefcase,
     roles: ["Admin"],
+  },
+  {
+    title: "Contacts",
+    url: "/contacts",
+    icon: BookUser,
+    roles: ["Admin", "Sales"],
   },
   {
     title: "Upload",
